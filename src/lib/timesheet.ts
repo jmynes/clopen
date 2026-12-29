@@ -174,11 +174,35 @@ export function loggedHours(entries: EntryLike[]): number {
  */
 export function isOpenEntry(e: {
   hours: number;
+  breakHours?: number;
   startTime: string | null;
   endTime: string | null;
   entryKind: string;
 }): boolean {
-  return e.entryKind === 'work' && e.hours === 0 && !(e.startTime !== null && e.endTime !== null);
+  if (e.entryKind !== 'work' || e.hours !== 0) return false;
+  if (e.startTime !== null && e.endTime !== null) return false;
+  // A 0h work row is only "in progress" if a punch has actually been made: an
+  // arrival, a departure, or a break. Without any of those it's a note-only
+  // day (see isNoteOnlyEntry), which must not read as an unfinished shift.
+  return e.startTime !== null || e.endTime !== null || (e.breakHours ?? 0) > 0;
+}
+
+/**
+ * A day logged with a note and nothing else: a work row carrying 0 hours, no
+ * punches and no break. It is a deliberate record ("office closed", "out —
+ * see email"), so unlike an open shift it counts as today being accounted for,
+ * and it contributes 0h to every total.
+ */
+export function isNoteOnlyEntry(e: {
+  hours: number;
+  breakHours?: number;
+  startTime: string | null;
+  endTime: string | null;
+  entryKind: string;
+}): boolean {
+  return (
+    e.entryKind === 'work' && e.hours === 0 && e.startTime === null && e.endTime === null && (e.breakHours ?? 0) === 0
+  );
 }
 
 /**
@@ -188,7 +212,14 @@ export function isOpenEntry(e: {
  * or break) keeps today excluded, so an in-progress day never reads as a deficit.
  */
 export function todayBaselineCounts(
-  entries: { date: string; hours: number; startTime: string | null; endTime: string | null; entryKind: string }[],
+  entries: {
+    date: string;
+    hours: number;
+    breakHours?: number;
+    startTime: string | null;
+    endTime: string | null;
+    entryKind: string;
+  }[],
   today: string,
 ): boolean {
   return entries.some((e) => e.date === today && !isOpenEntry(e));

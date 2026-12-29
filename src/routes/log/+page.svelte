@@ -52,7 +52,15 @@
     leaveBadgeOf,
   } from '$lib/leave-kinds';
   import { PERIOD_NOUNS } from '$lib/schemas/settings';
-  import { addDays, hoursBetween, isOpenEntry, netHours, parseTimeInput, weekDates } from '$lib/timesheet';
+  import {
+    addDays,
+    hoursBetween,
+    isNoteOnlyEntry,
+    isOpenEntry,
+    netHours,
+    parseTimeInput,
+    weekDates,
+  } from '$lib/timesheet';
   import type { ActionData, PageData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -120,6 +128,7 @@
   const MODE_OPTIONS = [
     { m: 'clock', label: 'Clock in/out', tip: 'Log days with start and end times' },
     { m: 'hours', label: 'Hours', tip: 'Log days as plain hour totals' },
+    { m: 'note', label: 'Note only', tip: 'Record a day with a note and no hours' },
   ] as const;
 
   let editing = $state<TimeEntry | null>(null);
@@ -356,7 +365,7 @@
     };
   }
   // Edit dialog mirrors the same toggle, defaulting to whichever the entry used.
-  let editMode = $state<'hours' | 'clock'>('hours');
+  let editMode = $state<'hours' | 'clock' | 'note'>('hours');
   // Editable entry kind. 'work' shows the clock/hours fields; leave kinds hide them.
   let editKind = $state<'work' | LeaveKind>('work');
   // Free-text label, shown only while an `other_*` kind is selected.
@@ -368,8 +377,10 @@
     editKind = entry.entryKind as 'work' | LeaveKind;
     editKindLabel = entry.kindLabel ?? '';
     // An open row (one punch, or none but a break) edits in clock mode — the
-    // dialog is where the missing half gets filled in.
-    editMode = entry.startTime || entry.endTime || isOpenEntry(entry) ? 'clock' : 'hours';
+    // dialog is where the missing half gets filled in. A note-only day opens
+    // in note mode so saving it doesn't demand hours it never had.
+    editMode =
+      entry.startTime || entry.endTime || isOpenEntry(entry) ? 'clock' : isNoteOnlyEntry(entry) ? 'note' : 'hours';
     editOpen = true;
   }
 
@@ -709,18 +720,27 @@
   let subShifts = $state<SubShift[][]>(emptySubShifts());
   const MAX_EXTRA_SHIFTS = 5;
 
-  // Per-row save bookkeeping: the entry id once persisted, whether the last
-  // save left it "open" (arrival-only, the one kind of row auto-delete touches),
+  // Per-row save bookkeeping: the entry id once persisted, what kind of row the
+  // last save left it as (open, leave or note-only — the throwaway kinds that
+  // auto-delete when the user clears them, since nothing of substance remains),
   // and a small status for the inline indicator. `rowMeta` is the seven main
   // rows; `subMeta` parallels `subShifts`.
   type RowSave = {
     id: string | null;
     wasOpen: boolean;
     wasLeave: boolean;
+    wasNote: boolean;
     save: 'idle' | 'saving' | 'saved' | 'error';
     error: string;
   };
-  const emptyMeta = (): RowSave => ({ id: null, wasOpen: false, wasLeave: false, save: 'idle', error: '' });
+  const emptyMeta = (): RowSave => ({
+    id: null,
+    wasOpen: false,
+    wasLeave: false,
+    wasNote: false,
+    save: 'idle',
+    error: '',
+  });
   let rowMeta = $state<RowSave[]>(Array.from({ length: 7 }, emptyMeta));
   let subMeta = $state<RowSave[][]>(Array.from({ length: 7 }, () => []));
   // Trailing sync: after saves settle, refresh the ledger/dashboard once.
@@ -759,7 +779,7 @@
 
   // Read a main row's typed values from the uncontrolled inputs (same source as
   // recomputeWeekTotals) and decide what to persist.
-  function buildRow(i: number): { mode: 'leave' | 'clock' | 'open' | 'hours'; form: FormData } | 'empty' {
+  function buildRow(i: number): { mode: 'leave' | 'clock' | 'open' | 'hours' | 'note'; form: FormData } | 'empty' {
     const date = weekRowDates[i];
     const leave = String(inputByName(`leave-${i}`)?.value ?? '');
     const note = inputByName(`note-${i}`)?.value ?? '';
@@ -783,7 +803,7 @@
     const endParsed = parseTimeInput(inputByName(`end-${i}`)?.value ?? '');
     const hours = inputByName(`hours-${i}`)?.value ?? '';
 
-    switch (classifyGridRow({ mode: weekMode, leave, startParsed, endParsed, hours, brk })) {
+    switch (classifyGridRow({ mode: weekMode, leave, startParsed, endParsed, hours, brk, note })) {
       case 'clock':
         form.set('mode', 'clock');
         if (startParsed) form.set('startTime', startParsed);
@@ -800,6 +820,11 @@
         form.set('mode', 'hours');
         form.set('hours', hours.trim());
         return { mode: 'hours', form };
+      case 'note':
+        // The note is already on the form; nothing else is sent, and the
+        // server records a 0h day with no punches.
+        form.set('mode', 'note');
+        return { mode: 'note', form };
       default:
         return 'empty';
     }
@@ -812,7 +837,7 @@
       // Cleared a row. Auto-delete a throwaway open row, or a leave entry whose
       // type was just switched back to Work (a deliberate change). A logged work
       // day still needs the explicit trash button.
-      if (meta.id && (meta.wasOpen || meta.wasLeave)) {
+      if (meta.id && (meta.wasOpen || meta.wasLeave || meta.wasNote)) {
         await deleteRowEntry(i);
       } else {
         meta.save = 'idle';
@@ -831,6 +856,7 @@
       }
       meta.wasOpen = built.mode === 'open';
       meta.wasLeave = built.mode === 'leave';
+      meta.wasNote = built.mode === 'note';
       meta.save = 'saved';
       scheduleSync();
     } else {
@@ -849,6 +875,7 @@
       meta.id = null;
       meta.wasOpen = false;
       meta.wasLeave = false;
+      meta.wasNote = false;
       meta.save = 'idle';
       scheduleSync();
     }
@@ -883,8 +910,9 @@
       endParsed,
       hours: shift.hours,
       brk: shift.brk,
+      note: shift.note,
     });
-    let mode: 'clock' | 'open' | 'hours';
+    let mode: 'clock' | 'open' | 'hours' | 'note';
     switch (kind) {
       case 'clock':
         mode = 'clock';
@@ -900,9 +928,12 @@
         mode = 'hours';
         form.set('hours', shift.hours.trim());
         break;
+      case 'note':
+        mode = 'note';
+        break;
       default:
-        // Cleared sub-shift: auto-delete only a throwaway open row.
-        if (meta.id && meta.wasOpen) {
+        // Cleared sub-shift: auto-delete only a throwaway row (open or note-only).
+        if (meta.id && (meta.wasOpen || meta.wasNote)) {
           await deleteSubShiftEntry(i, j);
         } else {
           meta.save = 'idle';
@@ -923,6 +954,7 @@
     if (out.ok) {
       if (!meta.id && Array.isArray(out.data.ids) && typeof out.data.ids[0] === 'string') meta.id = out.data.ids[0];
       meta.wasOpen = mode === 'open';
+      meta.wasNote = mode === 'note';
       meta.save = 'saved';
       scheduleSync();
     } else {
@@ -941,6 +973,7 @@
       meta.id = null;
       meta.wasOpen = false;
       meta.wasLeave = false;
+      meta.wasNote = false;
       meta.save = 'idle';
       scheduleSync();
     }
@@ -1008,6 +1041,7 @@
           id: main.id,
           wasOpen: isOpenEntry(main),
           wasLeave: main.entryKind !== 'work',
+          wasNote: isNoteOnlyEntry(main),
           save: 'saved',
           error: '',
         };
@@ -1038,6 +1072,7 @@
           id: e.id,
           wasOpen: isOpenEntry(e),
           wasLeave: false,
+          wasNote: isNoteOnlyEntry(e),
           save: 'saved',
           error: '',
         });
@@ -2898,6 +2933,7 @@
               </Tooltip.Root>
             {/each}
           </div>
+          {#if editMode !== 'note'}
           <div class="grid grid-cols-2 gap-4">
             {#if editMode === 'clock'}
             <div class="flex flex-col gap-1.5">
@@ -2965,14 +3001,18 @@
             {#if dialogErrors.breakHours}<p class="text-xs text-destructive">{dialogErrors.breakHours}</p>{/if}
           </div>
         </div>
+          {/if}
         {/if}
         <div class="flex flex-col gap-1.5">
           <Label for="edit-note">Note</Label>
+          <!-- In note-only mode the note IS the entry, so it's required here;
+               everywhere else it stays optional. -->
           <Input
             id="edit-note"
             type="text"
             name="note"
             value={editing?.note ?? ''}
+            required={editKind === 'work' && editMode === 'note'}
             aria-invalid={dialogErrors.note ? 'true' : undefined}
           />
           {#if dialogErrors.note}<p class="text-xs text-destructive">{dialogErrors.note}</p>{/if}

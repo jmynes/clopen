@@ -6,6 +6,7 @@ import {
   expectedHours,
   goalRateOf,
   hoursBetween,
+  isNoteOnlyEntry,
   isOpenEntry,
   loggedHours,
   makeWholeStatus,
@@ -568,8 +569,22 @@ describe('isOpenEntry / todayBaselineCounts', () => {
   it('treats a departure with no arrival as open', () => {
     expect(isOpenEntry({ ...work, startTime: null, endTime: '17:00' })).toBe(true);
   });
-  it('treats a 0h work row with neither punch (a lone break) as open', () => {
-    expect(isOpenEntry({ ...work, startTime: null, endTime: null })).toBe(true);
+  it('treats a 0h work row with neither punch but a break (a lone break) as open', () => {
+    expect(isOpenEntry({ ...work, breakHours: 0.5, startTime: null, endTime: null })).toBe(true);
+  });
+  it('a 0h work row with no punches and no break is a note-only day, not open', () => {
+    const noteDay = { ...work, breakHours: 0, startTime: null, endTime: null };
+    expect(isOpenEntry(noteDay)).toBe(false);
+    expect(isNoteOnlyEntry(noteDay)).toBe(true);
+    // breakHours omitted entirely reads the same as 0
+    expect(isOpenEntry({ ...work, startTime: null, endTime: null })).toBe(false);
+    expect(isNoteOnlyEntry({ ...work, startTime: null, endTime: null })).toBe(true);
+  });
+  it('isNoteOnlyEntry is false for anything with a punch, a break, hours, or a leave kind', () => {
+    expect(isNoteOnlyEntry({ ...work, startTime: '09:00', endTime: null })).toBe(false);
+    expect(isNoteOnlyEntry({ ...work, breakHours: 0.25, startTime: null, endTime: null })).toBe(false);
+    expect(isNoteOnlyEntry({ ...work, hours: 8, startTime: null, endTime: null })).toBe(false);
+    expect(isNoteOnlyEntry({ hours: 0, entryKind: 'sick_unpaid', startTime: null, endTime: null })).toBe(false);
   });
   it('a completed clock shift is not open', () => {
     expect(isOpenEntry({ ...work, hours: 8, startTime: '09:00', endTime: '17:00' })).toBe(false);
@@ -592,6 +607,11 @@ describe('isOpenEntry / todayBaselineCounts', () => {
   it('today counts once a shift is completed', () => {
     expect(
       todayBaselineCounts([{ date: T, hours: 8, entryKind: 'work', startTime: '09:00', endTime: '17:00' }], T),
+    ).toBe(true);
+  });
+  it('today counts for a note-only day — it is a deliberate record, like unpaid leave', () => {
+    expect(
+      todayBaselineCounts([{ date: T, hours: 0, breakHours: 0, entryKind: 'work', startTime: null, endTime: null }], T),
     ).toBe(true);
   });
   it('today counts for an hours-mode entry', () => {

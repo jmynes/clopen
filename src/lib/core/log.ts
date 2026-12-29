@@ -9,7 +9,14 @@ import type { z } from 'zod';
 import { parseCsv } from '$lib/csv';
 import type { Settings, TimeEntry } from '$lib/db/schema';
 
-import { clockEntryInput, type EntryInput, entryInput, leaveEntryInput, openEntryInput } from '$lib/schemas/entry';
+import {
+  clockEntryInput,
+  type EntryInput,
+  entryInput,
+  leaveEntryInput,
+  noteEntryInput,
+  openEntryInput,
+} from '$lib/schemas/entry';
 
 import { type Repo, toWorkSettings } from './repo';
 
@@ -35,11 +42,13 @@ export type ActionOutcome =
   | { ok: true; data: Record<string, unknown> }
   | { ok: false; status: number; data: Record<string, unknown> };
 
-// One entry, from "hours", "clock", "open", or "leave" mode (leave kind passed in `kind`).
+// One entry, from "hours", "clock", "open", "note", or "leave" mode (leave kind passed in `kind`).
 function parseEntry(form: FormData, dailyHours = 8) {
   const date = form.get('date');
   const note = form.get('note') ?? undefined;
   const mode = form.get('mode');
+  // A note-only day: the note is the whole entry, nothing else is read.
+  if (mode === 'note') return noteEntryInput.safeParse({ date, note });
   if (mode === 'leave') {
     const kind = String(form.get('kind') ?? '');
     const kindLabel = form.get('kindLabel') ?? undefined;

@@ -72,6 +72,53 @@ describe('futureImportDates', () => {
   });
 });
 
+describe('addAction — note mode', () => {
+  it('saves a note-only day as a 0h work row with no punches', async () => {
+    const { repo, rows } = memRepo();
+    const out = await addAction(repo, fd({ mode: 'note', date: '2026-06-23', note: '  Office closed  ' }));
+    expect(out.ok).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      date: '2026-06-23',
+      hours: 0,
+      breakHours: 0,
+      startTime: null,
+      endTime: null,
+      entryKind: 'work',
+      note: 'Office closed',
+    });
+  });
+
+  it('refuses a note-only day with no note — there would be nothing to record', async () => {
+    const { repo, rows } = memRepo();
+    const out = await addAction(repo, fd({ mode: 'note', date: '2026-06-23', note: '   ' }));
+    expect(out.ok).toBe(false);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('ignores stray hours/break/time fields in note mode', async () => {
+    const { repo, rows } = memRepo();
+    const out = await addAction(
+      repo,
+      fd({ mode: 'note', date: '2026-06-23', note: 'x', hours: '8', breakHours: '1', startTime: '09:00' }),
+    );
+    expect(out.ok).toBe(true);
+    expect(rows[0]).toMatchObject({ hours: 0, breakHours: 0, startTime: null, endTime: null });
+  });
+
+  it('turns a note-only day into a clock shift in place once times arrive', async () => {
+    const { repo, rows } = memRepo();
+    await addAction(repo, fd({ mode: 'note', date: '2026-06-23', note: 'came in late' }));
+    const out = await updateAction(
+      repo,
+      fd({ id: 'e1', mode: 'clock', date: '2026-06-23', startTime: '11:00', endTime: '17:00', note: 'came in late' }),
+    );
+    expect(out.ok).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ hours: 6, startTime: '11:00', endTime: '17:00', note: 'came in late' });
+  });
+});
+
 describe('addAction — open mode', () => {
   it('persists an arrival-only row as 0h with no end time', async () => {
     const { repo, rows } = memRepo();

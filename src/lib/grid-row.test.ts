@@ -9,6 +9,7 @@ const row = (f: Partial<GridRowInputs>): GridRowInputs => ({
   endParsed: null,
   hours: '',
   brk: '',
+  note: '',
   ...f,
 });
 
@@ -54,6 +55,22 @@ describe('classifyGridRow', () => {
 
     it('ignores a whitespace-only break', () => {
       expect(classifyGridRow(row({ brk: '  ' }))).toBe('empty');
+    });
+
+    it('classifies a lone note as note — a day recorded with no hours', () => {
+      expect(classifyGridRow(row({ note: 'Office closed' }))).toBe('note');
+    });
+
+    it('ignores a whitespace-only note', () => {
+      expect(classifyGridRow(row({ note: '   ' }))).toBe('empty');
+    });
+
+    it('a note never changes a row that already has something else', () => {
+      expect(classifyGridRow(row({ note: 'x', startParsed: '09:00', endParsed: '17:00' }))).toBe('clock');
+      expect(classifyGridRow(row({ note: 'x', startParsed: '09:00' }))).toBe('open');
+      expect(classifyGridRow(row({ note: 'x', brk: '0.5' }))).toBe('open');
+      expect(classifyGridRow(row({ note: 'x', mode: 'hours', hours: '8' }))).toBe('hours');
+      expect(classifyGridRow(row({ note: 'x', leave: 'pto' }))).toBe('leave');
     });
 
     it('classifies neither time as empty', () => {

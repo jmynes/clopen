@@ -177,3 +177,28 @@ export const openEntryInput = z
       kindLabel: null,
     }),
   );
+
+/**
+ * Note mode: a day recorded with a note and nothing else — "office closed",
+ * "out, see email". The note is the whole entry, so unlike every other mode it
+ * is required. Persists as a work row with 0 hours, no break and no punches,
+ * which `isNoteOnlyEntry` recognises and the Ledger shows as a plain 0h day
+ * rather than a shift in progress.
+ */
+export const noteEntryInput = z
+  .object({
+    date,
+    note: z.string().trim().min(1, 'Enter a note').max(500),
+  })
+  .transform(
+    (v): EntryInput => ({
+      date: v.date,
+      hours: 0,
+      breakHours: 0,
+      note: v.note,
+      startTime: null,
+      endTime: null,
+      entryKind: 'work',
+      kindLabel: null,
+    }),
+  );

@@ -293,6 +293,10 @@ Run a single test file: `bun run test src/lib/timesheet.test.ts`.
     unless the kind is `other_*`); produces an `EntryInput` whose `entryKind`
     reflects the kind and whose `hours` is the daily baseline for paid kinds,
     0 for unpaid.
+  - `noteEntryInput` — date + a **required** note (trimmed, 1–500); produces a
+    `work` entry with 0 hours, no break and no punches. The note is the whole
+    entry. (`openEntryInput` is the sibling for a started-but-unfinished shift:
+    one punch, or none but a break.)
   - `bonusInput` — ISO date + positive dollar amount (≤ 1M) + optional
     free-text `label` (trimmed, blank → null, ≤ `BONUS_LABEL_MAX` = 40) +
     optional note (blank → null).
@@ -376,6 +380,22 @@ Run a single test file: `bun run test src/lib/timesheet.test.ts`.
   weekStart — hiding weekends or adding shifts must never renumber them.
   Paste and Fill target main rows only; Fill copies the last-touched cell to
   the whole week (fallback: first row's time fields down).
+  **Note-only days:** a row with nothing but a note saves. `classifyGridRow`
+  (`$lib/grid-row.ts`, pure + tested) takes the note cell and returns `'note'`
+  when it's the only thing typed — it decides the kind only when nothing else
+  is there, and rides along silently otherwise. `buildRow`/`doSaveSubShift`
+  post `mode=note`, which `parseEntry` routes to `noteEntryInput`. The dialog
+  offers **Note only** as a third Type beside Clock in/out and Hours (hides
+  the hours/time/break grid; the note becomes `required`), and `openEdit`
+  picks it for an existing note-only entry so saving doesn't demand hours it
+  never had — the Clock page's Today dialog does the same via `editIsNote`.
+  Persisted shape is `{work, 0h, no break, no punches}`, recognised by
+  `isNoteOnlyEntry`; **`isOpenEntry` now requires punch evidence** (a start,
+  an end, or a break > 0) so that shape reads as a plain 0.00h day in the
+  Ledger, never "In progress", and counts as today being accounted for in
+  `todayBaselineCounts` (like unpaid leave). Clearing the note auto-deletes the
+  row — `RowSave.wasNote` joins `wasOpen`/`wasLeave` as a throwaway kind.
+  Adding times to a note-only row later updates it in place.
   **Nav coupling:** with `linkLogNavs` on, the grid and Ledger date navs move
   together — every week change routes through `goToWeek()` and every Ledger
   change through `goToEntriesAnchor()`, which re-POINT each other rather than

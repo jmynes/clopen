@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entryInput, leaveEntryInput, openEntryInput } from './entry';
+import { entryInput, leaveEntryInput, noteEntryInput, openEntryInput } from './entry';
 
 describe('openEntryInput', () => {
   it('parses an arrival into an open work entry with 0 hours', () => {
@@ -118,5 +118,35 @@ describe('leaveEntryInput with an "other" kind', () => {
   it('leaves every other entry mode label-free', () => {
     const work = entryInput.safeParse({ date: '2026-06-23', hours: 8 });
     expect(work.success && work.data.kindLabel).toBe(null);
+  });
+});
+
+describe('noteEntryInput', () => {
+  it('parses a note into a 0h work entry with no punches and no break', () => {
+    const parsed = noteEntryInput.safeParse({ date: '2026-06-23', note: '  Office closed  ' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({
+        date: '2026-06-23',
+        hours: 0,
+        breakHours: 0,
+        note: 'Office closed',
+        startTime: null,
+        endTime: null,
+        entryKind: 'work',
+        kindLabel: null,
+      });
+    }
+  });
+
+  it('requires the note — it is the whole entry', () => {
+    expect(noteEntryInput.safeParse({ date: '2026-06-23', note: '   ' }).success).toBe(false);
+    expect(noteEntryInput.safeParse({ date: '2026-06-23' }).success).toBe(false);
+    const r = noteEntryInput.safeParse({ date: '2026-06-23', note: '' });
+    expect(r.success === false && r.error.issues[0]?.message).toBe('Enter a note');
+  });
+
+  it('rejects a note over 500 characters', () => {
+    expect(noteEntryInput.safeParse({ date: '2026-06-23', note: 'x'.repeat(501) }).success).toBe(false);
   });
 });

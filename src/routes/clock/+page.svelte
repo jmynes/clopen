@@ -17,7 +17,7 @@
   import { effectiveZone, formatDay, formatTime, formatTimeRange, setAppTimeZone, zonedParts, zonedToMs } from '$lib/date';
   import type { TimeEntry } from '$lib/db/schema';
   import { isDemo } from '$lib/demo/flag';
-  import { netHours, parseTimeInput } from '$lib/timesheet';
+  import { isNoteOnlyEntry, netHours, parseTimeInput } from '$lib/timesheet';
   import type { ActionData, PageData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -157,8 +157,10 @@
     eNote = entry.note ?? '';
   }
   // Clock-mode edit when the shift has (or is missing half of) its punch times;
-  // plain hours otherwise.
+  // note mode for a note-only day (so saving it doesn't demand hours it never
+  // had); plain hours otherwise.
   const editIsClock = $derived(!!(editingEntry?.startTime || editingEntry?.endTime));
+  const editIsNote = $derived(editingEntry !== null && !editIsClock && isNoteOnlyEntry(editingEntry));
   const editError = $derived.by(() => {
     if (!actionData || !('editFieldErrors' in actionData)) return null;
     const v = (actionData as Record<string, unknown>).editFieldErrors;
@@ -481,6 +483,8 @@
               <Input id="edit-end" name="endTime" bind:value={eEnd} placeholder={timePlaceholder} required />
             </div>
           </div>
+        {:else if editIsNote}
+          <input type="hidden" name="mode" value="note" />
         {:else}
           <div class="flex flex-col gap-1.5">
             <Label for="edit-hours">Hours worked</Label>
@@ -488,13 +492,15 @@
           </div>
         {/if}
         <div class="grid grid-cols-2 gap-4">
-          <div class="flex flex-col gap-1.5">
-            <Label for="edit-break">Break (hours)</Label>
-            <Input id="edit-break" type="number" name="breakHours" step="0.25" min="0" max="24" bind:value={eBreak} />
-          </div>
-          <div class="flex flex-col gap-1.5">
+          {#if !editIsNote}
+            <div class="flex flex-col gap-1.5">
+              <Label for="edit-break">Break (hours)</Label>
+              <Input id="edit-break" type="number" name="breakHours" step="0.25" min="0" max="24" bind:value={eBreak} />
+            </div>
+          {/if}
+          <div class="flex flex-col gap-1.5 {editIsNote ? 'col-span-2' : ''}">
             <Label for="edit-note">Note</Label>
-            <Input id="edit-note" type="text" name="note" maxlength={500} bind:value={eNote} />
+            <Input id="edit-note" type="text" name="note" maxlength={500} bind:value={eNote} required={editIsNote} />
           </div>
         </div>
         {#if editError}
